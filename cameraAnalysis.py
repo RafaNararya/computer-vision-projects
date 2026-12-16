@@ -1,6 +1,7 @@
 import cv2
 import mediapipe as mp
 import time
+import numpy as np
 
 capture = cv2.VideoCapture(0)
 
@@ -9,8 +10,18 @@ HandLandmarker = mp.tasks.vision.HandLandmarker
 HandLandmarkerOptions = mp.tasks.vision.HandLandmarkerOptions
 VisionRunningMode = mp.tasks.vision.RunningMode
 
+arrayOfHandMarksOne = np.zeros((21, 2))
+arrayOfHandMarksTwo = np.zeros((21, 2))
+
 def on_result(result, output_image: mp.Image, timestamp_ms: int):
-    print(f"Detected {len(result.hand_landmarks)} hand(s) at {timestamp_ms} ms." + str(result.hand_landmarks[0]))
+    print(f"Detected {len(result.hand_landmarks)} hand(s) at {timestamp_ms} ms.")
+    for hand in result.hand_landmarks:
+        for i in range(len(hand)):
+            arrayOfHandMarksOne[i][0] = hand[i].x
+            arrayOfHandMarksOne[i][1] = hand[i].y
+    print(arrayOfHandMarksOne)
+
+    #print(f"Detected {result.hand_landmarks}")
 
 options = HandLandmarkerOptions(
     base_options=BaseOptions(model_asset_path="hand_landmarker.task"),
