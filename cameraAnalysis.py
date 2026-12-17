@@ -2,6 +2,10 @@ import cv2
 import mediapipe as mp
 import time
 import numpy as np
+import threading
+
+landmarks_lock = threading.Lock()
+detected_hands = 0
 
 capture = cv2.VideoCapture(0)
 
@@ -14,12 +18,35 @@ arrayOfHandMarksOne = np.zeros((21, 2))
 arrayOfHandMarksTwo = np.zeros((21, 2))
 
 def on_result(result, output_image: mp.Image, timestamp_ms: int):
+    global detected_hands
+
+    numHands = len(result.land_marks)
     print(f"Detected {len(result.hand_landmarks)} hand(s) at {timestamp_ms} ms.")
-    for hand in result.hand_landmarks:
-        for i in range(len(hand)):
-            arrayOfHandMarksOne[i][0] = hand[i].x
-            arrayOfHandMarksOne[i][1] = hand[i].y
-    print(arrayOfHandMarksOne)
+
+    with landmarks_lock:
+        detected_hands = numHands
+        if len(result.hand_landmarks) == 0:
+            arrayOfHandMarksOne.fill(0)
+            arrayOfHandMarksTwo.fill(0)
+        elif len(result.hand_landmarks) == 1:
+            arrayOfHandMarksTwo.fill(0)
+            for hand in result.hand_landmarks:
+                for i in range(len(hand)):
+                    arrayOfHandMarksOne[i][0] = hand[i].x
+                    arrayOfHandMarksOne[i][1] = hand[i].y
+            print(arrayOfHandMarksOne)
+        else:
+
+            for i in range(len(result.hand_landmarks[0])):
+                arrayOfHandMarksOne[i][0] = result.hand_landmarks[0][i].x
+                arrayOfHandMarksOne[i][1] = result.hand_landmarks[0][i].y
+
+            for i in range(len(result.hand_landmarks[1])):
+                arrayOfHandMarksTwo[i][0] = result.hand_landmarks[1][i].x
+                arrayOfHandMarksTwo[i][1] = result.hand_landmarks[1][i].y
+
+            print(arrayOfHandMarksOne)
+            print(arrayOfHandMarksTwo)
 
     #print(f"Detected {result.hand_landmarks}")
 
@@ -39,6 +66,13 @@ print("Camera is rollin")
 with HandLandmarker.create_from_options(options) as landmarker:
     # Async: automatically drops incoming camera frames when busy so results stay current
     while True:
+        with landmarks_lock:
+            drawHands = detected_hands
+            hand1_snapshot = arrayOfHandMarksOne.copy()
+            hand2_snapshot = arrayOfHandMarksTwo.copy()
+
+        
+
         ret, frame = capture.read() 
 
         if not ret:
@@ -47,6 +81,12 @@ with HandLandmarker.create_from_options(options) as landmarker:
 
         flippedFrame = cv2.flip(frame, 1)
         rgb = cv2.cvtColor(flippedFrame, cv2.COLOR_BGR2RGB)
+
+        hand1_snapshot[:, 0] *= flippedFrame.shape[1]
+        hand1_snapshot[:, 1] *= flippedFrame.shape[0]
+
+        hand2_snapshot[:, 0] *= flippedFrame.shape[1]
+        hand2_snapshot[:, 1] *= flippedFrame.shape[0]
 
         mp_image = mp.Image(image_format= mp.ImageFormat.SRGB, data=rgb)
         timestamp_ms = time.monotonic_ns() // 1000000
