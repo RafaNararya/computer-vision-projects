@@ -20,7 +20,7 @@ arrayOfHandMarksTwo = np.zeros((21, 2))
 def on_result(result, output_image: mp.Image, timestamp_ms: int):
     global detected_hands
 
-    numHands = len(result.land_marks)
+    numHands = len(result.hand_landmarks)
     print(f"Detected {len(result.hand_landmarks)} hand(s) at {timestamp_ms} ms.")
 
     with landmarks_lock:
@@ -71,8 +71,6 @@ with HandLandmarker.create_from_options(options) as landmarker:
             hand1_snapshot = arrayOfHandMarksOne.copy()
             hand2_snapshot = arrayOfHandMarksTwo.copy()
 
-        
-
         ret, frame = capture.read() 
 
         if not ret:
@@ -87,6 +85,29 @@ with HandLandmarker.create_from_options(options) as landmarker:
 
         hand2_snapshot[:, 0] *= flippedFrame.shape[1]
         hand2_snapshot[:, 1] *= flippedFrame.shape[0]
+
+        if drawHands == 1:
+
+            x_min1 = min(hand1_snapshot[:, 0])
+            y_min1 = min(hand1_snapshot[:, 1])
+
+            x_max1 = max(hand1_snapshot[:, 0])
+            y_max1 = max(hand1_snapshot[:, 1])
+
+        elif drawHands == 2:
+            x_min1 = min(hand1_snapshot[:, 0])
+            y_min1 = min(hand1_snapshot[:, 1])
+            
+            x_max1 = max(hand1_snapshot[:, 0])
+            y_max1 = max(hand1_snapshot[:, 1])
+
+            x_min2 = min(hand2_snapshot[:, 0])
+            y_min2 = min(hand2_snapshot[:, 1])
+                        
+            x_max2 = max(hand2_snapshot[:, 0])
+            y_max2 = max(hand2_snapshot[:, 1])
+
+            
 
         mp_image = mp.Image(image_format= mp.ImageFormat.SRGB, data=rgb)
         timestamp_ms = time.monotonic_ns() // 1000000
