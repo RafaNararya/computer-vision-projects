@@ -80,6 +80,9 @@ with HandLandmarker.create_from_options(options) as landmarker:
         flippedFrame = cv2.flip(frame, 1)
         rgb = cv2.cvtColor(flippedFrame, cv2.COLOR_BGR2RGB)
 
+        padPixels = 20
+        height, width = flippedFrame.shape[:2]     
+
         hand1_snapshot[:, 0] *= flippedFrame.shape[1]
         hand1_snapshot[:, 1] *= flippedFrame.shape[0]
 
@@ -93,6 +96,13 @@ with HandLandmarker.create_from_options(options) as landmarker:
 
             x_max1 = max(hand1_snapshot[:, 0])
             y_max1 = max(hand1_snapshot[:, 1])
+
+            pad_x_min1 = int(max(0, x_min1 - padPixels))
+            pad_y_min1 = int(max(0, y_min1 - padPixels))
+            pad_x_max1 = int(min(width - 1, x_max1 + padPixels))
+            pad_y_max1 = int(min(height - 1, y_max1 + padPixels))
+
+            cv2.rectangle(flippedFrame, (pad_x_min1, pad_y_min1), (pad_x_max1, pad_y_max1), (0, 255, 0), 2)
 
         elif drawHands == 2:
             x_min1 = min(hand1_snapshot[:, 0])
