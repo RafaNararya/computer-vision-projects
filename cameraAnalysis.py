@@ -102,6 +102,8 @@ with HandLandmarker.create_from_options(options) as landmarker:
             pad_x_max1 = int(min(width - 1, x_max1 + padPixels))
             pad_y_max1 = int(min(height - 1, y_max1 + padPixels))
 
+            cv2.putText(flippedFrame, str(drawHands) + " Hand In Frame", (30, 40), cv2.FONT_HERSHEY_COMPLEX, 1, (0, 0, 0), 2)
+
             cv2.rectangle(flippedFrame, (pad_x_min1, pad_y_min1), (pad_x_max1, pad_y_max1), (0, 255, 0), 2)
 
         elif drawHands == 2:
@@ -111,11 +113,32 @@ with HandLandmarker.create_from_options(options) as landmarker:
             x_max1 = max(hand1_snapshot[:, 0])
             y_max1 = max(hand1_snapshot[:, 1])
 
+            pad_x_min1 = int(max(0, x_min1 - padPixels))
+            pad_y_min1 = int(max(0, y_min1 - padPixels))
+            pad_x_max1 = int(min(width - 1, x_max1 + padPixels))
+            pad_y_max1 = int(min(height - 1, y_max1 + padPixels))
+            
+            
+
             x_min2 = min(hand2_snapshot[:, 0])
             y_min2 = min(hand2_snapshot[:, 1])
                         
             x_max2 = max(hand2_snapshot[:, 0])
             y_max2 = max(hand2_snapshot[:, 1])
+
+            pad_x_min2 = int(max(0, x_min2 - padPixels))
+            pad_y_min2 = int(max(0, y_min2 - padPixels))
+            pad_x_max2 = int(min(width - 1, x_max2 + padPixels))
+            pad_y_max2 = int(min(height - 1, y_max2 + padPixels))
+
+            cv2.putText(flippedFrame, str(drawHands) + " Hands In Frame", (30, 40), cv2.FONT_HERSHEY_COMPLEX, 1, (0, 0, 0), 2)
+
+
+            cv2.rectangle(flippedFrame, (pad_x_min1, pad_y_min1), (pad_x_max1, pad_y_max1), (0, 255, 0), 2)
+            
+            cv2.rectangle(flippedFrame, (pad_x_min2, pad_y_min2), (pad_x_max2, pad_y_max2), (0, 0, 255), 2)
+        else: 
+            cv2.putText(flippedFrame, "No Hands In Frame", (30, 40), cv2.FONT_HERSHEY_COMPLEX, 1, (0, 0, 0), 2)
 
             
 
