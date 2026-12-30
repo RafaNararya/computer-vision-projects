@@ -4,6 +4,24 @@ import time
 import numpy as np
 import threading
 
+COLLECT_MODE = True
+DATASET_PATH = "hand_gestures.npz"
+
+KEY_TO_LABEL = {
+    ord("1"): "A&M",
+    ord("2"): "UT",
+    ord("3"): "UH",
+    ord("4"): "Rice",
+    ord("5"): "Special",
+    ord("6"): "None"
+}
+
+samples_X = []
+samples_y = []
+
+last_save_time = 0.0
+save_cooldown_sec = 0.12
+
 landmarks_lock = threading.Lock()
 detected_hands = 0
 
@@ -16,6 +34,17 @@ VisionRunningMode = mp.tasks.vision.RunningMode
 
 arrayOfHandMarksOne = np.zeros((21, 2))
 arrayOfHandMarksTwo = np.zeros((21, 2))
+
+def normalize_landmarks(landmarks_21x2: np.ndarray) -> np.ndarray:
+    points = np.asarray(landmarks_21x2, dtype=np.float32)
+    wrist = points[0]
+    centered = points - wrist
+
+    scale = float(np.linalg.norm(points[9] - wrist))
+    if scale < 1e-6:
+        scale = 1.0
+
+    return (centered / scale).reshape(-1)
 
 def on_result(result, output_image: mp.Image, timestamp_ms: int):
     global detected_hands
@@ -63,6 +92,8 @@ if not capture.isOpened():
 
 print("Camera is rollin")
 
+last_timestamp_ms = -1
+
 with HandLandmarker.create_from_options(options) as landmarker:
     # Async: automatically drops incoming camera frames when busy so results stay current
     while True:
@@ -70,6 +101,9 @@ with HandLandmarker.create_from_options(options) as landmarker:
             drawHands = detected_hands
             hand1_snapshot = arrayOfHandMarksOne.copy()
             hand2_snapshot = arrayOfHandMarksTwo.copy()
+
+            hand_1_normalized = hand1_snapshot.copy()
+            hand_2_normalized = hand2_snapshot.copy()
 
         ret, frame = capture.read() 
 
@@ -144,14 +178,62 @@ with HandLandmarker.create_from_options(options) as landmarker:
 
         mp_image = mp.Image(image_format= mp.ImageFormat.SRGB, data=rgb)
         timestamp_ms = time.monotonic_ns() // 1000000
+        if timestamp_ms <= last_timestamp_ms:
+            timestamp_ms = last_timestamp_ms + 1
+        last_timestamp_ms = timestamp_ms
+
         landmarker.detect_async(mp_image, timestamp_ms)
         
         cv2.imshow("Video", flippedFrame)
 
-        if cv2.waitKey(25) & 0xFF == ord('q'):
+        key = cv2.waitKey(25) & 0xFF
+
+        now = time.monotonic()
+        if COLLECT_MODE and key in KEY_TO_LABEL and (now - last_save_time) >= save_cooldown_sec:
+            label = KEY_TO_LABEL[key]
+            if drawHands >= 1:
+                samples_X.append(normalize_landmarks(hand_1_normalized))
+                samples_y.append(label)
+                last_save_time = now
+                print(f"Saved hand 1 as {label} (total: {len(samples_y)})")
+            if drawHands == 2:
+                samples_X.append(normalize_landmarks(hand_2_normalized))
+                samples_y.append(label)
+                print(f"Saved hand 2 as {label} (total: {len(samples_y)})")
+
+
+        if key == ord("q"):
             print("Camera is closing")
             break
 
 capture.release()
 cv2.destroyAllWindows()
+import os
 
+if COLLECT_MODE and len(samples_X) > 0:
+    X_new = np.stack(samples_X, axis=0).astype(np.float32)
+    y_new = np.asarray(samples_y)
+
+    if os.path.exists(DATASET_PATH):
+        with np.load(DATASET_PATH) as existing:
+            X_old = existing["X"].astype(np.float32)
+            y_old = existing["y"]
+
+        if X_old.shape[1:] != X_new.shape[1:]:
+            raise ValueError(
+                f"Feature shape mismatch: existing {X_old.shape[1:]} vs new {X_new.shape[1:]}"
+            )
+
+        X_all = np.concatenate([X_old, X_new], axis=0)
+        y_all = np.concatenate([y_old, y_new], axis=0)
+    else:
+        X_all = X_new
+        y_all = y_new
+
+    np.savez(DATASET_PATH, X=X_all, y=y_all)
+    counts = dict(zip(*np.unique(y_all, return_counts=True)))
+    print(
+        f"Appended {len(y_new)} samples -> {DATASET_PATH} "
+        f"(total: {len(y_all)}, shape: {X_all.shape})"
+    )
+    print(f"Label counts: {counts}")
