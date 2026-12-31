@@ -1,18 +1,24 @@
+from collections import deque
+import os
 import cv2
+import joblib
 import mediapipe as mp
 import time
 import numpy as np
 import threading
 
-COLLECT_MODE = True
+COLLECT_MODE = False
+MODEL_PATH = "gesture_model.joblib"
 DATASET_PATH = "hand_gestures.npz"
+CONF_THRESHOLD = 0.70
+SMOOTH_WINDOW = 5
 
 KEY_TO_LABEL = {
     ord("1"): "A&M",
     ord("2"): "UT",
     ord("3"): "UH",
     ord("4"): "Rice",
-    ord("5"): "Special",
+    ord("5"): "Special (A&M)",
     ord("6"): "None"
 }
 
@@ -35,6 +41,13 @@ VisionRunningMode = mp.tasks.vision.RunningMode
 arrayOfHandMarksOne = np.zeros((21, 2))
 arrayOfHandMarksTwo = np.zeros((21, 2))
 
+clf = None
+if not COLLECT_MODE:
+    clf = joblib.load(MODEL_PATH)
+
+history_hand1 = deque(maxlen=SMOOTH_WINDOW)
+history_hand2 = deque(maxlen=SMOOTH_WINDOW)
+
 def normalize_landmarks(landmarks_21x2: np.ndarray) -> np.ndarray:
     points = np.asarray(landmarks_21x2, dtype=np.float32)
     wrist = points[0]
@@ -50,7 +63,7 @@ def on_result(result, output_image: mp.Image, timestamp_ms: int):
     global detected_hands
 
     numHands = len(result.hand_landmarks)
-    print(f"Detected {len(result.hand_landmarks)} hand(s) at {timestamp_ms} ms.")
+    #print(f"Detected {len(result.hand_landmarks)} hand(s) at {timestamp_ms} ms.")
 
     with landmarks_lock:
         detected_hands = numHands
@@ -63,7 +76,7 @@ def on_result(result, output_image: mp.Image, timestamp_ms: int):
                 for i in range(len(hand)):
                     arrayOfHandMarksOne[i][0] = hand[i].x
                     arrayOfHandMarksOne[i][1] = hand[i].y
-            print(arrayOfHandMarksOne)
+            #print(arrayOfHandMarksOne)
         else:
 
             for i in range(len(result.hand_landmarks[0])):
@@ -74,8 +87,8 @@ def on_result(result, output_image: mp.Image, timestamp_ms: int):
                 arrayOfHandMarksTwo[i][0] = result.hand_landmarks[1][i].x
                 arrayOfHandMarksTwo[i][1] = result.hand_landmarks[1][i].y
 
-            print(arrayOfHandMarksOne)
-            print(arrayOfHandMarksTwo)
+            #print(arrayOfHandMarksOne)
+            #print(arrayOfHandMarksTwo)
 
     #print(f"Detected {result.hand_landmarks}")
 
@@ -124,6 +137,7 @@ with HandLandmarker.create_from_options(options) as landmarker:
         hand2_snapshot[:, 1] *= flippedFrame.shape[0]
 
         if drawHands == 1:
+            history_hand2.clear()
 
             x_min1 = min(hand1_snapshot[:, 0])
             y_min1 = min(hand1_snapshot[:, 1])
@@ -139,6 +153,17 @@ with HandLandmarker.create_from_options(options) as landmarker:
             cv2.putText(flippedFrame, str(drawHands) + " Hand In Frame", (30, 40), cv2.FONT_HERSHEY_COMPLEX, 1, (0, 0, 0), 2)
 
             cv2.rectangle(flippedFrame, (pad_x_min1, pad_y_min1), (pad_x_max1, pad_y_max1), (0, 255, 0), 2)
+
+            if not COLLECT_MODE and clf is not None and np.linalg.norm(hand_1_normalized) > 1e-6:
+                feat1 = normalize_landmarks(hand_1_normalized).reshape(1, -1)
+                probs1 = clf.predict_proba(feat1)[0]
+                idx1 = int(np.argmax(probs1))
+                prob1 = float(probs1[idx1])
+                raw1 = str(clf.classes_[idx1]) if prob1 >= CONF_THRESHOLD else "Unknown"
+                history_hand1.append(raw1)
+                pred1 = max(set(history_hand1), key=list(history_hand1).count)
+                text1 = f"{pred1} ({prob1:.2f})" if raw1 != "Unknown" else "Unknown"
+                cv2.putText(flippedFrame, text1, (pad_x_min1, max(25, pad_y_min1 - 10)), cv2.FONT_HERSHEY_SIMPLEX, 0.75, (0, 255, 0), 2)
 
         elif drawHands == 2:
             x_min1 = min(hand1_snapshot[:, 0])
@@ -171,7 +196,31 @@ with HandLandmarker.create_from_options(options) as landmarker:
             cv2.rectangle(flippedFrame, (pad_x_min1, pad_y_min1), (pad_x_max1, pad_y_max1), (0, 255, 0), 2)
             
             cv2.rectangle(flippedFrame, (pad_x_min2, pad_y_min2), (pad_x_max2, pad_y_max2), (0, 0, 255), 2)
+
+            if not COLLECT_MODE and clf is not None:
+                if np.linalg.norm(hand_1_normalized) > 1e-6:
+                    feat1 = normalize_landmarks(hand_1_normalized).reshape(1, -1)
+                    probs1 = clf.predict_proba(feat1)[0]
+                    idx1 = int(np.argmax(probs1))
+                    prob1 = float(probs1[idx1])
+                    raw1 = str(clf.classes_[idx1]) if prob1 >= CONF_THRESHOLD else "Unknown"
+                    history_hand1.append(raw1)
+                    pred1 = max(set(history_hand1), key=list(history_hand1).count)
+                    text1 = f"{pred1} ({prob1:.2f})" if raw1 != "Unknown" else "Unknown"
+                    cv2.putText(flippedFrame, text1, (pad_x_min1, max(25, pad_y_min1 - 10)), cv2.FONT_HERSHEY_SIMPLEX, 0.75, (0, 255, 0), 2)
+                if np.linalg.norm(hand_2_normalized) > 1e-6:
+                    feat2 = normalize_landmarks(hand_2_normalized).reshape(1, -1)
+                    probs2 = clf.predict_proba(feat2)[0]
+                    idx2 = int(np.argmax(probs2))
+                    prob2 = float(probs2[idx2])
+                    raw2 = str(clf.classes_[idx2]) if prob2 >= CONF_THRESHOLD else "Unknown"
+                    history_hand2.append(raw2)
+                    pred2 = max(set(history_hand2), key=list(history_hand2).count)
+                    text2 = f"{pred2} ({prob2:.2f})" if raw2 != "Unknown" else "Unknown"
+                    cv2.putText(flippedFrame, text2, (pad_x_min2, max(25, pad_y_min2 - 10)), cv2.FONT_HERSHEY_SIMPLEX, 0.75, (0, 0, 255), 2)
         else: 
+            history_hand1.clear()
+            history_hand2.clear()
             cv2.putText(flippedFrame, "No Hands In Frame", (30, 40), cv2.FONT_HERSHEY_COMPLEX, 1, (0, 0, 0), 2)
 
             
@@ -208,7 +257,6 @@ with HandLandmarker.create_from_options(options) as landmarker:
 
 capture.release()
 cv2.destroyAllWindows()
-import os
 
 if COLLECT_MODE and len(samples_X) > 0:
     X_new = np.stack(samples_X, axis=0).astype(np.float32)
